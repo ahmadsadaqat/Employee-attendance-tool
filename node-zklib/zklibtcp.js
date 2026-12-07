@@ -103,23 +103,41 @@ class ZKLibTCP {
     })
   }
 
-  writeMessage(msg, connect) {
+  writeMessage(msg, _connect) {
     return new Promise((resolve, reject) => {
-
       let timer = null
-      this.socket.once('data', (data) => {
+      let settled = false
+      // Use the configured timeout for handshakes too. Wi-Fi terminals can
+      // legitimately take longer than the previous hard-coded two seconds.
+      const responseTimeout = this.timeout || 10000
+
+      const cleanup = () => {
         timer && clearTimeout(timer)
+        this.socket && this.socket.removeListener('data', handleData)
+      }
+
+      const handleData = (data) => {
+        if (settled) return
+        settled = true
+        cleanup()
         resolve(data)
-      })
+      }
+
+      this.socket.once('data', handleData)
 
       this.socket.write(msg, null, async (err) => {
+        if (settled) return
         if (err) {
+          settled = true
+          cleanup()
           reject(err)
-        } else if (this.timeout) {
-          timer = await setTimeout(() => {
-            clearTimeout(timer)
+        } else {
+          timer = setTimeout(() => {
+            if (settled) return
+            settled = true
+            cleanup()
             reject(new Error('TIMEOUT_ON_WRITING_MESSAGE'))
-          }, connect ? 2000 : this.timeout)
+          }, responseTimeout)
         }
       })
     })

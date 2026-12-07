@@ -86,23 +86,41 @@ class ZKLibUDP {
     })
   }
 
-  writeMessage(msg, connect) {
+  writeMessage(msg, _connect) {
     return new Promise((resolve, reject) => {
-      let sendTimeoutId;
-      this.socket.once('message', (data) => {
+      let sendTimeoutId
+      let settled = false
+      // Use the configured timeout for handshakes too. Wi-Fi terminals can
+      // legitimately take longer than the previous hard-coded two seconds.
+      const responseTimeout = this.timeout || 10000
+
+      const cleanup = () => {
         sendTimeoutId && clearTimeout(sendTimeoutId)
+        this.socket && this.socket.removeListener('message', handleMessage)
+      }
+
+      const handleMessage = (data) => {
+        if (settled) return
+        settled = true
+        cleanup()
         resolve(data)
-      })
+      }
+
+      this.socket.once('message', handleMessage)
 
       this.socket.send(msg, 0, msg.length, this.port, this.ip, (err) => {
+        if (settled) return
         if (err) {
+          settled = true
+          cleanup()
           reject(err)
-        }
-        if (this.timeout) {
+        } else {
           sendTimeoutId = setTimeout(() => {
-            clearTimeout(sendTimeoutId)
+            if (settled) return
+            settled = true
+            cleanup()
             reject(new Error('TIMEOUT_ON_WRITING_MESSAGE'))
-          }, connect ? 2000 : this.timeout)
+          }, responseTimeout)
         }
       })
     })
