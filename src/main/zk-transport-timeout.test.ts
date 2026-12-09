@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { normalizeCommKey } from './zkclient'
 
 const ZKLibTCP = require('../../node-zklib/zklibtcp')
 const ZKLibUDP = require('../../node-zklib/zklibudp')
@@ -66,5 +67,23 @@ describe('ZKTeco transport response timeouts', () => {
     await vi.advanceTimersByTimeAsync(1000)
     await expect(request).rejects.toThrow('TIMEOUT_ON_WRITING_MESSAGE')
     expect(socket.listenerCount('message')).toBe(0)
+  })
+})
+
+describe('ZKTeco Communication Key validation', () => {
+  it('uses key 0 when the device has no configured key', () => {
+    expect(normalizeCommKey()).toBe(0)
+    expect(normalizeCommKey('')).toBe(0)
+    expect(normalizeCommKey('0')).toBe(0)
+  })
+
+  it('accepts the numeric key configured on the device', () => {
+    expect(normalizeCommKey('123456')).toBe(123456)
+    expect(normalizeCommKey(42)).toBe(42)
+  })
+
+  it('rejects invalid or overlong keys before opening a socket', () => {
+    expect(() => normalizeCommKey('12ab')).toThrow('1 to 6 digits')
+    expect(() => normalizeCommKey('1000000')).toThrow('1 to 6 digits')
   })
 })

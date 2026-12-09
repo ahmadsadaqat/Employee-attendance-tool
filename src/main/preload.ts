@@ -22,12 +22,16 @@ contextBridge.exposeInMainWorld('api', {
     location: string,
     latitude: number,
     longitude: number,
+    commKey?: string,
+    useUdp?: boolean,
   ) =>
     ipcRenderer.invoke('device:update-location', {
       id,
       location,
       latitude,
       longitude,
+      commKey,
+      useUdp,
     }),
   removeDevice: (id: number) => ipcRenderer.invoke('device:remove', id),
   fetchLogs: (

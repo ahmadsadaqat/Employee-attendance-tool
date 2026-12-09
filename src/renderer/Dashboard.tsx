@@ -147,6 +147,8 @@ export default function Dashboard({
           type: 'BIOMETRIC', // Default type
           ipAddress: d.ip,
           port: String(d.port),
+          commKey: String(d.comm_key ?? 0),
+          useUdp: d.use_udp ?? 0,
           latitude:
             d.latitude !== null && d.latitude !== undefined
               ? String(d.latitude)
@@ -480,6 +482,8 @@ export default function Dashboard({
         Number(device.port),
         {
           location: device.location,
+          commKey: device.commKey,
+          useUdp: device.useUdp === 1,
           latitude: device.latitude ? Number(device.latitude) : undefined,
           longitude: device.longitude ? Number(device.longitude) : undefined,
         },
@@ -509,12 +513,14 @@ export default function Dashboard({
         device.location,
         latitude,
         longitude,
+        device.commKey,
+        device.useUdp === 1,
       )
       if (!result?.ok) throw new Error('The device location was not saved')
 
       await loadDevices()
       addNotification(
-        `Updated ERP coordinates for '${device.name}'`,
+        `Updated settings for '${device.name}'`,
         'SUCCESS',
         'Device Manager',
       )
@@ -782,6 +788,8 @@ export default function Dashboard({
               name: d.name,
               ip: d.ipAddress,
               port: Number(d.port),
+              commKey: d.commKey,
+              useUdp: d.useUdp,
             }))}
           />
         )

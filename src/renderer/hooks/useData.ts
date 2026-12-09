@@ -133,8 +133,8 @@ export const useDeviceLogs = (enabled: boolean = false) => {
             device.ip,
             device.port,
             device.name,
-            device.commKey,
-            device.useUdp === 1,
+            device.comm_key,
+            device.use_udp === 1,
             { 
               doublePunchThreshold: threshold,
               startDate: toLocalDateOnly(yesterday),

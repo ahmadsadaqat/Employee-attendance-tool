@@ -58,6 +58,8 @@ export interface Device {
   type: 'BIOMETRIC' | 'RFID' | 'GATE'
   ipAddress: string
   port: string
+  commKey?: string
+  useUdp?: number
   latitude?: string
   longitude?: string
 }

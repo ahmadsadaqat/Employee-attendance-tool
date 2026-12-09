@@ -233,7 +233,7 @@ app.whenReady().then(async () => {
 
   // Import native modules ONLY after app is ready to verify they don't break the build/start
   const { Database } = await import('../db/sqlite')
-  const { ZKClient } = await import('./zkclient')
+  const { ZKClient, normalizeCommKey } = await import('./zkclient')
 
   // Determine DB Path
   let dataPath = ''
@@ -468,6 +468,7 @@ app.whenReady().then(async () => {
       const creds = await getCredentials()
       const coordinates = validateDeviceCoordinates(d.latitude, d.longitude)
       if (!coordinates.ok) throw new Error(coordinates.message)
+      const commKey = String(normalizeCommKey(d.commKey))
 
       // Try to register with Frappe first (source of truth)
       if (creds?.baseUrl && creds?.auth) {
@@ -477,7 +478,7 @@ app.whenReady().then(async () => {
             ip: d.ip,
             port: d.port,
             location: d.location, // Pass location to Frappe
-            comm_key: d.commKey,
+            comm_key: commKey,
             use_udp: d.useUdp ? 1 : 0,
             latitude: coordinates.latitude,
             longitude: coordinates.longitude,
@@ -499,7 +500,7 @@ app.whenReady().then(async () => {
         d.ip,
         d.port,
         d.location ?? null, // Human-readable location
-        d.commKey ?? null,
+        commKey,
         d.useUdp ? 1 : 0,
         creds?.baseUrl,
         undefined, // preferredId
@@ -519,11 +520,15 @@ app.whenReady().then(async () => {
         location,
         latitude,
         longitude,
+        commKey,
+        useUdp,
       }: {
         id: number
         location: string
         latitude: number
         longitude: number
+        commKey?: string
+        useUdp?: boolean
       },
     ) => {
       if (!Number.isInteger(id) || id <= 0 || !Database.getDeviceById(id)) {
@@ -535,9 +540,12 @@ app.whenReady().then(async () => {
 
       const coordinates = validateDeviceCoordinates(latitude, longitude)
       if (!coordinates.ok) throw new Error(coordinates.message)
+      const normalizedCommKey = String(normalizeCommKey(commKey))
 
       Database.updateDevice(id, {
         location: normalizedLocation,
+        comm_key: normalizedCommKey,
+        use_udp: useUdp ? 1 : 0,
         latitude: coordinates.latitude,
         longitude: coordinates.longitude,
       })

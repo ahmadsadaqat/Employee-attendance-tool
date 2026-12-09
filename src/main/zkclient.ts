@@ -1,5 +1,32 @@
 import net from 'node:net'
 
+export function normalizeCommKey(value?: string | number | null): number {
+  const normalized = String(value ?? '').trim()
+  if (!normalized) return 0
+  if (!/^\d{1,6}$/.test(normalized)) {
+    throw new Error('Communication Key must contain 1 to 6 digits.')
+  }
+
+  const commKey = Number(normalized)
+  if (!Number.isSafeInteger(commKey) || commKey < 0 || commKey > 999999) {
+    throw new Error('Communication Key must be between 0 and 999999.')
+  }
+  return commKey
+}
+
+function getDeviceErrorMessage(error: any): string {
+  return (
+    error?.err?.message ||
+    error?.message ||
+    (typeof error === 'string' ? error : '') ||
+    'Unknown device error'
+  )
+}
+
+function isAuthenticationError(message: string): boolean {
+  return /auth|unauth|autentic|comm(?:unication)?[ _-]?key/i.test(message)
+}
+
 export class ZKClient {
   static async testConnection(ip: string, port = 4370, timeoutMs = 3000) {
     return new Promise<{ ok: boolean; error?: string }>((resolve) => {
@@ -29,15 +56,17 @@ export class ZKClient {
     endDate?: string // ISO date string (e.g., "2026-01-31")
   }) {
     const { ip, port = 4370, commKey, useUdp, startDate, endDate } = opts
+    const commCode = normalizeCommKey(commKey)
     // Lazy require to avoid ESM/CJS interop issues at compile time
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const ZKLib = require('node-zklib')
 
-    // Constructor per README: (ip, port, timeout, inport)
-    const zk = new ZKLib(ip, port, 15000, 5000)
+    // Constructor: (ip, port, timeout, UDP inport, communication key)
+    const zk = new ZKLib(ip, port, 15000, 5000, commCode)
     try {
       let logs: any[] = []
       let success = false
+      let tcpError = ''
 
       // ATTEMPT 1: TCP
       if (!useUdp && zk.zklibTcp) {
@@ -62,10 +91,9 @@ export class ZKClient {
             `ZKClient: TCP Fetch Success. Got ${logs?.length} records.`,
           )
         } catch (e) {
+          tcpError = getDeviceErrorMessage(e)
           console.warn(
-            `ZKClient: TCP attempt failed (${
-              (e as any).message
-            }), switching to UDP...`,
+            `ZKClient: TCP attempt failed (${tcpError}), switching to UDP...`,
           )
           try {
             if (zk.zklibTcp.disconnect) await zk.zklibTcp.disconnect()
@@ -102,7 +130,26 @@ export class ZKClient {
             `ZKClient: UDP Fetch Success. Got ${logs?.length} records.`,
           )
         } catch (e: any) {
-          throw new Error(`Fetch failed (TCP & UDP): ${e.message || e}`)
+          const udpError = getDeviceErrorMessage(e)
+          const failureDetails = [
+            tcpError ? `TCP: ${tcpError}` : '',
+            `UDP: ${udpError}`,
+          ]
+            .filter(Boolean)
+            .join('; ')
+
+          if (
+            isAuthenticationError(tcpError) ||
+            isAuthenticationError(udpError)
+          ) {
+            throw new Error(
+              `Device authentication failed. Check that the Communication Key in Device Settings matches the biometric device. ${failureDetails}`,
+            )
+          }
+
+          throw new Error(
+            `The device was reached at ${ip}:${port}, but did not complete the ZKTeco protocol handshake. Check the Communication Key and close any other attendance software connected to this device. ${failureDetails}`,
+          )
         }
       }
 

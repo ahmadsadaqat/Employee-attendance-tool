@@ -39,6 +39,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
     type: 'BIOMETRIC',
     ipAddress: '192.168.1.X',
     port: '4370',
+    commKey: '0',
     latitude: '',
     longitude: '',
   })
@@ -59,6 +60,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
       type: 'BIOMETRIC',
       ipAddress: '192.168.1.X',
       port: '4370',
+      commKey: '0',
       latitude: '',
       longitude: '',
     })
@@ -101,6 +103,8 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
         lastPing: 'Just now',
         ipAddress: newDevice.ipAddress || '192.168.1.100',
         port: newDevice.port || '4370',
+        commKey: String(newDevice.commKey ?? '0').trim() || '0',
+        useUdp: newDevice.useUdp ?? 0,
         latitude: newDevice.latitude,
         longitude: newDevice.longitude,
       }
@@ -183,7 +187,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
                   <button
                     onClick={() => openLocationEditor(device)}
                     className='text-slate-400 dark:text-slate-500 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors p-1'
-                    title='Edit ERP Location Coordinates'
+                    title='Edit Device Settings'
                   >
                     <Pencil size={18} />
                   </button>
@@ -284,12 +288,12 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
         <div className='fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4'>
           <div className='bg-white dark:bg-slate-800 rounded-xl shadow-xl max-w-md w-full p-6 border dark:border-slate-700'>
             <h3 className='text-lg font-bold text-slate-800 dark:text-slate-100 mb-4'>
-              {editingDeviceId ? 'Edit ERP Location' : 'Add New Device'}
+              {editingDeviceId ? 'Edit Device Settings' : 'Add New Device'}
             </h3>
             {editingDeviceId && (
               <p className='mb-4 text-sm text-slate-500 dark:text-slate-400'>
-                Enter the same coordinates configured on this device&apos;s ERP
-                Shift Location.
+                Keep the Communication Key identical to the value under PC
+                Connection on the biometric device.
               </p>
             )}
             <form onSubmit={handleSubmit} className='space-y-4'>
@@ -375,6 +379,29 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
                   className='w-full px-3 py-2 border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white rounded-lg focus:ring-2 focus:ring-teal-500 outline-none disabled:opacity-60 disabled:cursor-not-allowed'
                 />
               </div>
+              <div>
+                <label className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
+                  Communication Key
+                </label>
+                <input
+                  required
+                  type='password'
+                  inputMode='numeric'
+                  autoComplete='off'
+                  pattern='[0-9]{1,6}'
+                  maxLength={6}
+                  value={newDevice.commKey ?? '0'}
+                  onChange={(e) =>
+                    setNewDevice({ ...newDevice, commKey: e.target.value })
+                  }
+                  className='w-full px-3 py-2 border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white rounded-lg focus:ring-2 focus:ring-teal-500 outline-none'
+                  placeholder='0'
+                />
+                <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>
+                  Enter the same numeric Comm Key configured under PC
+                  Connection on the biometric device. Use 0 when disabled.
+                </p>
+              </div>
               <div className='grid grid-cols-2 gap-4 mt-4'>
                 <div>
                   <label className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
@@ -430,7 +457,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
                   {isSaving
                     ? 'Saving...'
                     : editingDeviceId
-                      ? 'Save Location'
+                      ? 'Save Settings'
                       : 'Add Device'}
                 </button>
               </div>
