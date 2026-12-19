@@ -22,7 +22,7 @@ export const CheckInToast: React.FC<CheckInToastProps> = ({ data, onClose }) => 
     }
   }, [data, onClose]);
 
-  if (!data) return null;
+  if (!data || data.type === 'UNCLASSIFIED') return null;
 
   return (
     <div 

@@ -23,7 +23,9 @@ describe('ZKTeco Wi-Fi reader', () => {
     ])
     const opts = deviceConnection(device)
     expect(await ZKClient.testConnection(opts)).toEqual({ ok: true })
-    expect(await ZKClient.fetchLogs(opts)).toEqual({ fetched: 1, skipped: 1, logs: [] })
+    expect(await ZKClient.fetchLogs(opts)).toMatchObject({
+      fetched: 1, logs: [], unclassified: [{ employee_id: '123', punch_code: 255 }],
+    })
     expect(read).toHaveBeenCalledWith('192.0.2.11', 4370, 'TEST-01', '001234', false)
     expect(read).toHaveBeenCalledWith('192.0.2.11', 4370, 'TEST-01', '001234', true)
     expect(commKeyText(' 000023 ')).toBe('000023')
@@ -41,7 +43,7 @@ describe('ZKTeco Wi-Fi reader', () => {
     expect(() => localDeviceSettings('', 'bad/serial')).toThrow('serial')
   })
 
-  it('keeps dated IN and OUT punches and skips records without direction', () => {
+  it('separates local-only punches and applies the same inclusive range to both lists', () => {
     const punches = [0, 255, 1, 255].map((inOutStatus, index) => ({
       deviceUserId: '0012',
       recordTime: `2026-12-0${index + 1}T00:01:02`,
@@ -49,9 +51,20 @@ describe('ZKTeco Wi-Fi reader', () => {
     }))
     const result = selectPunches(punches, '2026-12-01', '2026-12-03')
     expect(result.fetched).toBe(4)
-    expect(result.skipped).toBe(1)
+    expect(result.unclassified).toEqual([{
+      employee_id: '0012', timestamp: new Date('2026-12-02T00:01:02').toISOString(), punch_code: 255,
+    }])
     expect(result.logs.map((log) => log.status)).toEqual(['IN', 'OUT'])
     expect(result.logs[0].employee_id).toBe('0012')
+  })
+
+  it('keeps a numeric code sent as text out of the ERP queue when it has no direction', () => {
+    const records = ['IN', '255', 'OUT', '0', '1'].map((inOutStatus) => ({
+      deviceUserId: '003', recordTime: '2026-12-12T17:30:00', inOutStatus,
+    }))
+    const result = selectPunches(records)
+    expect(result.unclassified).toMatchObject([{ employee_id: '003', punch_code: 255 }])
+    expect(result.logs.map((row) => row.status)).toEqual(['IN', 'OUT', 'IN', 'OUT'])
   })
 
   it('recognizes 6001 without attempting a legacy authentication', async () => {

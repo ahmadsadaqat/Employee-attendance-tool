@@ -213,4 +213,45 @@ describe('Offline SQLite Database Integration', () => {
     Database.updateDevice(id, { wifi_ip: null })
     expect(Database.getDeviceById(id)?.wifi_ip).toBeNull()
   })
+
+  it('shows all unclassified punches locally without retrying or multiplying them', () => {
+    const site = 'https://local-only.example'
+    const device = Database.ensureDevice('Reader', '192.0.2.9', 4370, null, null, 0, site)
+    const punch = { employee_id: '007', timestamp: '2026-12-14T03:00:00.000Z', punch_code: 255 }
+    const records = [punch, punch, { ...punch, timestamp: '2026-12-14T12:00:00.000Z' }]
+    expect(Database.saveUnclassifiedPunches(device, records)).toBe(3)
+    expect(Database.saveUnclassifiedPunches(device, records)).toBe(0)
+    const local = Database.listAttendance(-1, site)
+    expect(local).toHaveLength(3)
+    expect(local[0]).toMatchObject({ ...records[2], status: 'UNCLASSIFIED', synced: null })
+    expect(new Set(local.map((row) => row.id)).size).toBe(3)
+    expect(Database.listAttendanceByDevice(device)).toEqual(local)
+    expect(Database.listAttendance(10, 'https://other.example')).toEqual([])
+    expect(Database.getStats(site)).toMatchObject({ total: 3, unsynced: 0 })
+
+    const ids = local.map((row) => row.id)
+    Database.resetSyncStatus(ids)
+    Database.resetSyncStatusByDate('2026-12-14', '2026-12-14')
+    expect(Database.getUnsynced(50, site)).toEqual([])
+    expect(Database.getUnsyncedByIds(ids, site)).toEqual([])
+    expect(Database.getLastLog('007')).toBeUndefined()
+    expect(Database.deleteAttendance(ids, 'https://other.example')).toBe(0)
+    expect(Database.deleteAttendance([ids[0]], site)).toBe(1)
+    expect(Database.clearAllLogs(site)).toBe(2)
+  })
+
+  it('merges access events by time and cleans up both types without leaking local records to ERP', () => {
+    const site = 'https://mixed.example'
+    const device_id = Database.ensureDevice('Test', '192.0.2.1', 4370, null, null, 0, site)
+    const shared = { employee_id: '042', timestamp: '2005-12-12T07:00:00.000Z' }
+    Database.saveUnclassifiedPunches(device_id, [{ ...shared, punch_code: 255 }])
+    Database.insertAttendance({ ...shared, device_id, timestamp: '2005-12-12T08:00:00.000Z', status: 'IN', synced: 0 })
+    expect(Database.listAttendance(2, site).map((row) => row.status)).toEqual(['IN', 'UNCLASSIFIED'])
+    expect(Database.listAttendance(1, site)).toHaveLength(1)
+    expect(Database.getUnsynced(10, site).map((row) => row.status)).toEqual(['IN'])
+    expect(Database.deleteOldLogs(30, site)).toBe(2)
+    Database.saveUnclassifiedPunches(device_id, [{ ...shared, punch_code: 255 }])
+    Database.deleteDevice(device_id)
+    expect(Database.listAttendanceByDevice(device_id)).toEqual([])
+  })
 })

@@ -12,6 +12,17 @@ export type Attendance = {
   sync_error?: string | null
 }
 
+export type UnclassifiedPunch = {
+  employee_id: string
+  timestamp: string
+  punch_code: number
+}
+
+export type AccessLog = { id: number; device_id: number } & (
+  | (Attendance & { punch_code: null })
+  | (UnclassifiedPunch & { status: 'UNCLASSIFIED'; synced: null; sync_error: null })
+)
+
 export type Device = {
   id?: number
   name: string
@@ -163,6 +174,54 @@ export class Database {
     } catch (error) {
       console.warn('Migration: Could not add sync_error column', error)
     }
+
+    this.initAccessLogs()
+  }
+
+  private static initAccessLogs() {
+    // Keep raw punches outside attendance so a retry or bulk resync can never
+    // assign them a direction or submit them to ERPNext. Negative IDs identify
+    // their rows in the combined, read-only list without colliding with attendance.
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS unclassified_punches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        employee_id TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        punch_code INTEGER NOT NULL,
+        occurrence INTEGER NOT NULL,
+        UNIQUE(device_id, employee_id, timestamp, punch_code, occurrence)
+      );
+      CREATE INDEX IF NOT EXISTS idx_unclassified_timestamp ON unclassified_punches(timestamp);
+      CREATE TEMP VIEW access_logs AS
+        SELECT id, device_id, employee_id, timestamp, status, synced, sync_error, NULL AS punch_code
+        FROM attendance
+        UNION ALL
+        SELECT -id, device_id, employee_id, timestamp, 'UNCLASSIFIED', NULL, NULL, punch_code
+        FROM unclassified_punches;
+    `)
+  }
+
+  static saveUnclassifiedPunches(deviceId: number, punches: UnclassifiedPunch[]) {
+    if (!punches.length) return 0
+    const insert = this.db.prepare(`
+      INSERT INTO unclassified_punches (device_id, employee_id, timestamp, punch_code, occurrence)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(device_id, employee_id, timestamp, punch_code, occurrence) DO NOTHING
+    `)
+    // A full device download can contain multiple punches in the same second.
+    // Preserve their multiplicity without duplicating them on the next download.
+    const occurrences = new Map<string, number>()
+    return this.db.transaction(() => {
+      let added = 0
+      for (const { employee_id, timestamp, punch_code } of punches) {
+        const key = JSON.stringify([employee_id, timestamp, punch_code])
+        const occurrence = (occurrences.get(key) ?? 0) + 1
+        occurrences.set(key, occurrence)
+        added += insert.run(deviceId, employee_id, timestamp, punch_code, occurrence).changes
+      }
+      return added
+    })()
   }
 
   static insertDevice(device: Device) {
@@ -283,79 +342,45 @@ export class Database {
   }
 
   static deleteOldLogs(days: number, instanceUrl?: string): number {
-    if (instanceUrl) {
-      // Delete logs linked to devices of this instance
-      const info = this.db
-        .prepare(
-          `
-         DELETE FROM attendance
-         WHERE timestamp < date('now', '-' || ? || ' days')
-         AND device_id IN (SELECT id FROM devices WHERE instance_url = ?)
-       `,
-        )
-        .run(days, instanceUrl)
-      return info.changes
-    }
-
-    // Global delete (fallback)
-    const info = this.db
-      .prepare(
-        `
-      DELETE FROM attendance
-      WHERE timestamp < date('now', '-' || ? || ' days')
-    `,
-      )
-      .run(days)
-    return info.changes
+    return this.deleteAccessLogs(instanceUrl, { olderThanDays: days })
   }
 
   static clearAllLogs(instanceUrl?: string): number {
-    if (instanceUrl) {
-      // Delete logs linked to devices of this instance
-      const info = this.db
-        .prepare(
-          `
-         DELETE FROM attendance
-         WHERE device_id IN (SELECT id FROM devices WHERE instance_url = ?)
-       `,
-        )
-        .run(instanceUrl)
-      return info.changes
-    }
+    return this.deleteAccessLogs(instanceUrl, { all: true })
+  }
 
-    // Global delete (fallback)
-    const info = this.db.prepare('DELETE FROM attendance').run()
-    return info.changes
+  private static deleteAccessLogs(
+    instanceUrl: string | undefined,
+    filter: { all: true } | { olderThanDays: number } | { ids: number[] },
+  ) {
+    const scope = instanceUrl
+      ? ' AND device_id IN (SELECT id FROM devices WHERE instance_url = ?)'
+      : ''
+    const scopeParams = instanceUrl ? [instanceUrl] : []
+    return this.db.transaction(() => {
+      let deleted = 0
+      for (const table of ['attendance', 'unclassified_punches']) {
+        const sql = `DELETE FROM ${table} WHERE 1=1${scope}`
+        if ('ids' in filter) {
+          const remove = this.db.prepare(sql + ' AND id = ?')
+          for (const id of new Set(filter.ids)) {
+            if (!Number.isSafeInteger(id) || id === 0) continue
+            if ((id < 0) !== (table === 'unclassified_punches')) continue
+            deleted += remove.run(...scopeParams, Math.abs(id)).changes
+          }
+        } else if ('olderThanDays' in filter) {
+          deleted += this.db.prepare(sql + " AND timestamp < date('now', '-' || ? || ' days')")
+            .run(...scopeParams, filter.olderThanDays).changes
+        } else {
+          deleted += this.db.prepare(sql).run(...scopeParams).changes
+        }
+      }
+      return deleted
+    })()
   }
 
   static deleteAttendance(ids: number[], instanceUrl?: string): number {
-    const validIds = Array.from(
-      new Set(ids.filter((id) => Number.isInteger(id) && id > 0)),
-    )
-    if (!validIds.length) return 0
-
-    const stmt = instanceUrl
-      ? this.db.prepare(
-          `
-            DELETE FROM attendance
-            WHERE id = ?
-              AND device_id IN (
-                SELECT id FROM devices WHERE instance_url = ?
-              )
-          `,
-        )
-      : this.db.prepare('DELETE FROM attendance WHERE id = ?')
-
-    const remove = this.db.transaction((attendanceIds: number[]) => {
-      let deleted = 0
-      for (const id of attendanceIds) {
-        const result = instanceUrl ? stmt.run(id, instanceUrl) : stmt.run(id)
-        deleted += result.changes
-      }
-      return deleted
-    })
-
-    return remove(validIds)
+    return this.deleteAccessLogs(instanceUrl, { ids })
   }
 
   static deleteDevice(id: number) {
@@ -542,7 +567,7 @@ export class Database {
     if (instanceUrl) {
       const total = this.db
         .prepare(
-          'SELECT COUNT(a.id) as c FROM attendance a JOIN devices d ON a.device_id = d.id WHERE d.instance_url = ?',
+          'SELECT COUNT(a.id) as c FROM access_logs a JOIN devices d ON a.device_id = d.id WHERE d.instance_url = ?',
         )
         .get(instanceUrl) as any
       const unsynced = this.db
@@ -552,45 +577,33 @@ export class Database {
         .get(instanceUrl) as any
       const today = this.db
         .prepare(
-          "SELECT COUNT(a.id) as c FROM attendance a JOIN devices d ON a.device_id = d.id WHERE date(a.timestamp)=date('now') AND d.instance_url = ?",
+          "SELECT COUNT(a.id) as c FROM access_logs a JOIN devices d ON a.device_id = d.id WHERE date(a.timestamp)=date('now') AND d.instance_url = ?",
         )
         .get(instanceUrl) as any
       return { total: total.c, unsynced: unsynced.c, today: today.c }
     }
 
     const total = this.db
-      .prepare('SELECT COUNT(*) as c FROM attendance')
+      .prepare('SELECT COUNT(*) as c FROM access_logs')
       .get() as any
     const unsynced = this.db
       .prepare('SELECT COUNT(*) as c FROM attendance WHERE synced=0')
       .get() as any
     const today = this.db
       .prepare(
-        "SELECT COUNT(*) as c FROM attendance WHERE date(timestamp)=date('now')",
+        "SELECT COUNT(*) as c FROM access_logs WHERE date(timestamp)=date('now')",
       )
       .get() as any
     return { total: total.c, unsynced: unsynced.c, today: today.c }
   }
 
   static listAttendance(limit = 100, instanceUrl?: string) {
-    if (instanceUrl) {
-      return this.db
-        .prepare(
-          `
-            SELECT a.* FROM attendance a
-            JOIN devices d ON a.device_id = d.id
-            WHERE d.instance_url = ?
-            ORDER BY datetime(a.timestamp) DESC LIMIT ?
-        `,
-        )
-        .all(instanceUrl, limit) as Attendance[] & { id: number }[]
-    }
-
-    return this.db
-      .prepare(
-        'SELECT * FROM attendance ORDER BY datetime(timestamp) DESC LIMIT ?',
-      )
-      .all(limit) as Attendance[] & { id: number }[]
+    const scope = instanceUrl
+      ? 'WHERE device_id IN (SELECT id FROM devices WHERE instance_url = ?)'
+      : ''
+    return this.db.prepare(
+      `SELECT * FROM access_logs ${scope} ORDER BY timestamp DESC, id DESC LIMIT ?`,
+    ).all(...(instanceUrl ? [instanceUrl, limit] : [limit])) as AccessLog[]
   }
 
   static getLastLog(employeeId: string): Attendance | undefined {
@@ -615,9 +628,9 @@ export class Database {
   static listAttendanceByDevice(deviceId: number, limit = 100) {
     return this.db
       .prepare(
-        'SELECT * FROM attendance WHERE device_id=? ORDER BY datetime(timestamp) DESC LIMIT ?',
+        'SELECT * FROM access_logs WHERE device_id=? ORDER BY timestamp DESC, id DESC LIMIT ?',
       )
-      .all(deviceId, limit) as Attendance[] & { id: number }[]
+      .all(deviceId, limit) as AccessLog[]
   }
 
   static updateDevice(

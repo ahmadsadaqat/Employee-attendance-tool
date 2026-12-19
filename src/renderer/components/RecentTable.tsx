@@ -1,7 +1,8 @@
 
 import React from 'react';
 import { CheckInRecord } from '../types';
-import { Clock, MapPin, LogIn, LogOut } from 'lucide-react';
+import { LogAvatar, PunchBadge } from './LogDetails'
+import { Clock, MapPin } from 'lucide-react';
 
 interface RecentTableProps {
   data: CheckInRecord[];
@@ -48,7 +49,7 @@ export const RecentTable: React.FC<RecentTableProps> = ({ data }) => {
                 <tr key={record.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/50 transition-colors group">
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
-                      <img src={record.avatar} alt={record.employeeName} className="w-8 h-8 rounded-full object-cover border border-slate-200 dark:border-slate-600" />
+                      <LogAvatar log={record} />
                       <div>
                         <div className="font-semibold text-slate-800 dark:text-slate-200 text-sm">{record.employeeName}</div>
                         <div className="text-[10px] font-mono text-slate-400">ID: {record.employeeId}</div>
@@ -65,14 +66,7 @@ export const RecentTable: React.FC<RecentTableProps> = ({ data }) => {
                      {new Date(record.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                   </td>
                   <td className="px-5 py-3 text-right">
-                    <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold border uppercase tracking-tight w-24 justify-center
-                      ${record.type === 'CHECK_IN' 
-                        ? 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800' 
-                        : 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800'
-                      }`}>
-                      {record.type === 'CHECK_IN' ? <LogIn size={10} /> : <LogOut size={10} />}
-                      {record.type === 'CHECK_IN' ? 'CHECK IN' : 'CHECK OUT'}
-                    </div>
+                    <PunchBadge log={record} />
                   </td>
                 </tr>
               ))

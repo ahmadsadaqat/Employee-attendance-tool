@@ -644,12 +644,13 @@ app.whenReady().then(async () => {
         const device = Database.getDeviceByIpPort(ip, port, creds?.baseUrl)
         if (!device?.id) throw new Error('Device not found. Refresh the device list.')
         const deviceId = device.id
-        const { logs, fetched, skipped } = await ZKClient.fetchLogs({
+        const { logs, fetched, unclassified } = await ZKClient.fetchLogs({
           ...deviceConnection(device),
           startDate,
           endDate,
         })
-        console.log(`Main: Fetched ${fetched} logs, skipped ${skipped} without IN/OUT, processing ${logs.length} in range`)
+        const inRange = logs.length + unclassified.length
+        const localOnly = Database.saveUnclassifiedPunches(deviceId, unclassified)
 
         // Sort logs by timestamp ascending to ensure we process them in order
         logs.sort(
@@ -657,7 +658,7 @@ app.whenReady().then(async () => {
             new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime(),
         )
 
-        let imported = 0
+        let imported = localOnly
         let ignored = 0
         const thresholdMs = (doublePunchThreshold ?? 5) * 1000
 
@@ -730,7 +731,7 @@ app.whenReady().then(async () => {
           `Main: Imported ${imported} new logs into DB (${ignored} double punches ignored)`,
         )
 
-        return { imported, ignored, fetched, skipped }
+        return { imported, ignored, fetched, inRange, localOnly }
       } catch (e: any) {
         const errObj = e?.err || e
         const msg =
@@ -765,7 +766,7 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('attendance:unsynced', async () => {
     const creds = await getCredentials()
-    return Database.getUnsynced(creds?.baseUrl)
+    return Database.getUnsynced(100, creds?.baseUrl)
   })
 
   ipcMain.handle('attendance:markSynced', async (_e, ids: number[]) => {

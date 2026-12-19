@@ -51,6 +51,7 @@ import {
 } from './types'
 import { findEmployeeForLog } from './utils/employee'
 import { toLocalDateOnly } from './utils/date'
+import { importSummary } from './utils/import-summary'
 
 
 
@@ -189,7 +190,7 @@ export default function Dashboard({
 
   // NEW: Fetch Local Logs (Single Source of Truth for "Device Logs")
   const { data: localLogs, refetch: refetchLocalLogs } =
-    useLocalAttendance(2500)
+    useLocalAttendance(currentView === 'logs' ? -1 : 2500)
 
   // NEW: Fetch Employees to map IDs to Names for local logs
   const { data: employees } = useFrappeDocList('Employee', {
@@ -232,19 +233,24 @@ export default function Dashboard({
           dept: e?.department || 'N/A',
           avatar: e?.image
             ? (window as any).frappeBaseUrl + e.image
-            : `https://ui-avatars.com/api/?name=${encodeURIComponent(
-                e?.employee_name || id,
-              )}&background=random`,
+            : undefined,
         }
       }
 
       // 1. Map to CheckInRecord
       const mappedRecords: CheckInRecord[] = sourceLogs.map((log: any) => {
         // Identify if source is Local or Frappe
-        const isLocal = log.synced !== undefined // Local has 'synced' column (0 or 1)
+        const isLocal = log.synced !== undefined
+        const device = isLocal ? devices.find((d) => d.id === String(log.device_id)) : undefined
 
         const empId = isLocal ? log.employee_id : log.employee
         const empInfo = getEmpInfo(empId, isLocal)
+        const direction = isLocal ? log.status : log.log_type
+        const type: AccessType = direction === 'UNCLASSIFIED'
+          ? 'UNCLASSIFIED'
+          : ['IN', 'In', 'CHECK IN', 'Check In'].includes(direction)
+            ? 'CHECK_IN'
+            : 'CHECK_OUT'
 
         return {
           id: isLocal ? String(log.id) : log.name,
@@ -255,17 +261,13 @@ export default function Dashboard({
           department: empInfo.dept,
           timestamp: isLocal ? log.timestamp : log.time,
           device: isLocal
-            ? devices.find((d) => d.id === String(log.device_id))?.name ||
-              `Device ${log.device_id}`
+            ? device?.name || `Device ${log.device_id}`
             : log.device_id || 'Unknown Device',
-          location: 'Main Office',
-          type: ['IN', 'In', 'CHECK IN', 'Check In'].includes(
-            isLocal ? log.status : log.log_type,
-          )
-            ? 'CHECK_IN'
-            : 'CHECK_OUT',
+          location: device?.location || 'Unknown',
+          punchCode: log.punch_code ?? undefined,
+          type,
           avatar: empInfo.avatar,
-          syncStatus: isLocal ? (log.synced as 0 | 1 | 2 | 3 | 4) : 1, // Frappe logs are by definition synced
+          syncStatus: isLocal ? log.synced : 1,
           syncError: isLocal ? log.sync_error : null,
         }
       })
@@ -429,12 +431,7 @@ export default function Dashboard({
       }
 
       if (!options?.silent) {
-        let message = `Fetched ${result.fetched} logs from devices. Imported ${imported}.`
-        if (result.skipped) message += ` Skipped ${result.skipped} without IN/OUT.`
-        if (ignored > 0) {
-          message += ` (${ignored} double punches ignored)`
-        }
-        addNotification(message, 'SUCCESS', 'Device Sync')
+        addNotification(importSummary('Devices', result), 'SUCCESS', 'Device Sync')
       } else if (imported > 0 && options?.silent) {
         // Even in silent mode, if we found data, let the user know gently or debug
         console.log(`Auto-fetch: synced ${imported} logs, ${ignored} ignored`)
@@ -442,7 +439,7 @@ export default function Dashboard({
 
       if (imported > 0) {
         setHasImportedLogs(true) // Enable auto-fetch after first successful import
-        await syncToERP(true)
+        if (imported > result.localOnly) await syncToERP(true)
       }
     } catch (e: any) {
       if (!options?.silent) {
@@ -577,7 +574,7 @@ export default function Dashboard({
     try {
       const numericIds = ids
         .map((id) => Number(id))
-        .filter((id) => Number.isInteger(id) && id > 0)
+        .filter((id) => Number.isSafeInteger(id) && id !== 0)
       const result = await (window as any).api?.deleteAttendance?.(numericIds)
 
       if (!result?.ok) {
@@ -651,28 +648,20 @@ export default function Dashboard({
       )
 
       const imported = result?.imported || 0
-      const ignored = result?.ignored || 0
-      
       if (result?.error) {
         throw new Error(result.error)
       }
 
-      let message = `Fetched ${result.fetched} logs from ${params.deviceName}. Imported ${imported}.`
-      if (result.skipped) message += ` Skipped ${result.skipped} without IN/OUT.`
-      if (ignored > 0) {
-        message += ` (${ignored} double punches ignored)`
-      }
-      message += ` (${params.startDate} to ${params.endDate})`
+      const message = importSummary(
+        `${params.deviceName} (${params.startDate} to ${params.endDate})`, result,
+      )
       addNotification(message, 'SUCCESS', 'Log Import')
 
-      refetchLocalLogs()
-      refetchLogs()
+      await refetchLocalLogs()
 
-      // Auto-sync to ERP after import
-      if (imported > 0) {
-        setHasImportedLogs(true) // Enable auto-fetch after first successful import
-        await syncToERP(true)
-      }
+      // A repeated import may find every punch already saved.
+      if (result.inRange > 0) setHasImportedLogs(true)
+      if (imported > result.localOnly) await syncToERP(true)
     } catch (e: any) {
       addNotification(
         `Import failed: ${e.message || 'Unknown error'}`,

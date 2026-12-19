@@ -13,6 +13,8 @@ import logoUrl from './assets/logo.svg'
 import { Logo } from './Logo'
 import { Mail, Lock, ArrowRight, AlertCircle, Globe, Key } from 'lucide-react'
 import Dashboard from './Dashboard'
+import type { AccessLog } from '../db/sqlite'
+import type { ImportCounts } from './utils/import-summary'
 
 type Stats = { total: number; unsynced: number; today: number }
 
@@ -494,30 +496,9 @@ declare global {
         commKey?: string,
         useUdp?: boolean,
         options?: { startDate?: string; endDate?: string; doublePunchThreshold?: number },
-      ) => Promise<{ imported: number; ignored?: number; skipped?: number; fetched?: number; error?: string }>
-      listAttendance: (limit?: number) => Promise<
-        {
-          id: number
-          employee_id: string
-          timestamp: string
-          status: 'IN' | 'OUT'
-          synced: 0 | 1 | 2 | 3 | 4
-          sync_error?: string | null
-        }[]
-      >
-      listAttendanceByDevice: (
-        deviceId: number,
-        limit?: number,
-      ) => Promise<
-        {
-          id: number
-          employee_id: string
-          timestamp: string
-          status: 'IN' | 'OUT'
-          synced: 0 | 1 | 2 | 3 | 4
-          sync_error?: string | null
-        }[]
-      >
+      ) => Promise<ImportCounts | { imported: 0; error: string }>
+      listAttendance: (limit?: number) => Promise<AccessLog[]>
+      listAttendanceByDevice: (deviceId: number, limit?: number) => Promise<AccessLog[]>
       listUnsyncedAttendance: () => Promise<
         {
           id: number

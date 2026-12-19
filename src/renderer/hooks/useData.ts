@@ -122,7 +122,8 @@ export const useDeviceLogs = (enabled: boolean = false) => {
       let totalImported = 0
       let totalIgnored = 0
       let fetched = 0
-      let skipped = 0
+      let inRange = 0
+      let localOnly = 0
 
       let errors: string[] = []
       for (const device of devices) {
@@ -151,7 +152,8 @@ export const useDeviceLogs = (enabled: boolean = false) => {
           if (result.imported) totalImported += result.imported
           if (result.ignored) totalIgnored += result.ignored
           fetched += result.fetched ?? 0
-          skipped += result.skipped ?? 0
+          inRange += result.inRange ?? 0
+          localOnly += result.localOnly ?? 0
         } catch (e: any) {
           console.error(
             `Failed to fetch from device ${device.name} (${device.ip}):`,
@@ -167,11 +169,10 @@ export const useDeviceLogs = (enabled: boolean = false) => {
         throw new Error(errors.join(', '))
       }
       
-      return { imported: totalImported, ignored: totalIgnored, fetched, skipped, errors }
+      return { imported: totalImported, ignored: totalIgnored, fetched, inRange, localOnly, errors }
     },
     onSuccess: () => {
-      // Broadly invalidate frappe queries to pick up new data regardless of URL
-      queryClient.invalidateQueries({ queryKey: ['frappe'] })
+      queryClient.invalidateQueries({ queryKey: ['localAttendance'] })
     },
   })
 
@@ -181,11 +182,12 @@ export const useDeviceLogs = (enabled: boolean = false) => {
 // Hook for fetching local attendance from SQLite
 export const useLocalAttendance = (limit: number = 500) => {
   return useQuery({
-    queryKey: ['localAttendance', limit],
+    queryKey: ['localAttendance', (window as any).frappeBaseUrl || '', limit],
     queryFn: async () => {
       return await (window as any).api.listAttendance(limit)
     },
-    refetchInterval: 5000, // Poll frequently to show new logs immediately
+    // Refresh full history on import and sync instead of polling every row.
+    refetchInterval: limit < 0 ? false : 5000,
   })
 }
 

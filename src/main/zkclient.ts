@@ -1,5 +1,6 @@
 import { isWithinLocalDateRange } from '../renderer/utils/date'
 import { readVerifiedDevice } from './zk-reader'
+import type { UnclassifiedPunch } from '../db/sqlite'
 
 export function normalizeCommKey(value?: string | number | null): number {
   const normalized = String(value ?? '').trim()
@@ -50,14 +51,15 @@ type Punch = {
 
 export function selectPunches(records: Punch[], startDate?: string, endDate?: string) {
   const logs: { employee_id: string; timestamp: string; status: 'IN' | 'OUT' }[] = []
-  let skipped = 0
+  const unclassified: UnclassifiedPunch[] = []
   for (const record of records) {
     const timestamp = new Date(record.recordTime).toISOString()
     if (!isWithinLocalDateRange(timestamp, startDate, endDate)) continue
-    const direction = record.inOutStatus
-    // A 255 on SenseFace has no usable IN/OUT direction. Never guess one.
+    const code = record.inOutStatus
+    const direction = typeof code === 'string' && /^\d+$/.test(code) ? Number(code) : code
+    // Keep events such as SenseFace code 255 visible without guessing a direction.
     if (typeof direction === 'number' && direction !== 0 && direction !== 1) {
-      skipped++
+      unclassified.push({ employee_id: String(record.deviceUserId), timestamp, punch_code: direction })
       continue
     }
     logs.push({
@@ -66,7 +68,7 @@ export function selectPunches(records: Punch[], startDate?: string, endDate?: st
       status: direction === 1 || direction === 'OUT' ? 'OUT' : 'IN',
     })
   }
-  return { logs, fetched: records.length, skipped }
+  return { logs, fetched: records.length, unclassified }
 }
 
 export class ZKClient {

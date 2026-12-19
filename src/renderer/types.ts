@@ -1,4 +1,4 @@
-export type AccessType = 'CHECK_IN' | 'CHECK_OUT'
+export type AccessType = 'CHECK_IN' | 'CHECK_OUT' | 'UNCLASSIFIED'
 
 export interface CheckInRecord {
   id: string
@@ -11,8 +11,9 @@ export interface CheckInRecord {
   device: string
   location: string
   type: AccessType
-  avatar: string
-  syncStatus: 0 | 1 | 2 | 3 | 4 // 0=pending, 1=synced, 2=duplicate, 3=error, 4=double-punch
+  punchCode?: number
+  avatar?: string
+  syncStatus: 0 | 1 | 2 | 3 | 4 | null // null = local only
   syncError?: string | null
 }
 

@@ -38,8 +38,10 @@ Leave **Serial Number** blank for the built-in reader. For a terminal returning
 separately on the computer running Electron and enter the exact terminal serial.
 **Connect** authenticates and verifies the serial. **Access Logs → Import Logs**
 downloads the records and applies the selected date range. Punches without an
-IN/OUT direction (including code `255`) are counted as skipped. They never enter
-the ERP queue. Imported IN/OUT records follow the app's existing sync workflow.
+IN/OUT direction (including code `255`) appear in Access Logs as **Unclassified**
+and **Local only**. They stay out of the ERP queue even during retries. Repeat
+imports preserve the original number of punches recorded in the same second.
+Imported IN/OUT records follow the app's existing sync workflow.
 
 #### Windows setup for the encrypted reader
 

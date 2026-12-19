@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import { CheckInRecord } from '../types'
 import {
-  LogIn,
-  LogOut,
   MapPin,
   TabletSmartphone,
   CloudUpload,
@@ -17,6 +15,7 @@ import {
   Trash2,
   RotateCcw,
 } from 'lucide-react'
+import { LogAvatar, PunchBadge } from './LogDetails'
 import { ImportLogsModal } from './ImportLogsModal'
 import { isWithinLocalDateRange, toLocalDateOnly } from '../utils/date'
 
@@ -90,6 +89,7 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
       'Device',
       'Location',
       'Type',
+      'Punch Code',
       'Synced',
       'ERP Sync Error',
     ]
@@ -103,13 +103,10 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
       log.device,
       log.location,
       log.type,
-      log.syncStatus === 1
-        ? 'Synced'
-        : log.syncStatus === 2
-          ? 'Duplicate'
-          : log.syncStatus === 3
-            ? 'Error'
-            : 'Pending',
+      log.punchCode ?? '',
+      log.syncStatus === null
+        ? 'Local only'
+        : ['Pending', 'Synced', 'Duplicate', 'Error', 'Double punch'][log.syncStatus],
       log.syncError || '',
     ])
 
@@ -241,8 +238,12 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
     }
   }
 
+  const retryableIds = logs
+    .filter((log) => selectedLogIds.has(log.id) && log.isLocal !== false && log.syncStatus !== null)
+    .map((log) => log.id)
+
   const handleRetrySelected = async () => {
-    const ids = Array.from(selectedLogIds)
+    const ids = retryableIds
     if (!ids.length) return
 
     const confirmed = window.confirm(
@@ -263,6 +264,8 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
   const endRange = Math.min((page + 1) * rowsPerPage, count)
 
   const pendingCount = logs.filter((l) => l.syncStatus === 0).length
+  const localOnlyCount = filteredLogs.filter((log) => log.syncStatus === null).length
+  const onlyUnclassified = logs.length > 0 && logs.every((log) => log.syncStatus === null)
 
   return (
     <div className='space-y-6'>
@@ -271,8 +274,9 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
           <h2 className='text-xl font-bold text-slate-800 dark:text-slate-100'>
             Access Logs
           </h2>
-          <p className='text-sm text-slate-500 dark:text-slate-400'>
-            Comprehensive history of biometric events
+          <p className='text-sm text-slate-500 dark:text-slate-400' role='status'>
+            {count.toLocaleString()} {count === 1 ? 'event' : 'events'}
+            {localOnlyCount > 0 && ` · ${localOnlyCount.toLocaleString()} local only (no IN/OUT)`}
           </p>
         </div>
 
@@ -301,7 +305,7 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
             Export CSV
           </button>
 
-          {selectedLogIds.size > 0 && (
+          {retryableIds.length > 0 && (
             <button
               onClick={handleRetrySelected}
               disabled={isRetrying || isDeleting}
@@ -310,7 +314,7 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
               <RotateCcw size={16} className={isRetrying ? 'animate-spin' : ''} />
               {isRetrying
                 ? 'Retrying...'
-                : `Retry Selected (${selectedLogIds.size})`}
+                : `Retry Selected (${retryableIds.length})`}
             </button>
           )}
 
@@ -329,7 +333,9 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
 
           <button
             onClick={onSync}
-            className='flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors shadow-sm'
+            disabled={onlyUnclassified}
+            title={onlyUnclassified ? 'ERPNext requires an IN or OUT direction.' : undefined}
+            className='flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-medium hover:bg-indigo-700 transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed'
           >
             <CloudUpload size={16} />
             Push to ERP
@@ -352,7 +358,7 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
           />
           <input
             type='text'
-            placeholder='Search by employee name, ERP ID, or biometric ID...'
+            placeholder='Name, ERP ID, or biometric ID'
             value={searchQuery}
             onChange={(e) => handleSearchChange(e.target.value)}
             className='w-full pl-10 pr-4 py-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-600 rounded-lg text-sm text-slate-700 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500'
@@ -393,7 +399,7 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
 
       <div className='bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden'>
         <div className='overflow-x-auto'>
-          <table className='w-full text-left text-sm'>
+          <table className='w-full text-left text-sm max-lg:[&_th]:px-3 max-lg:[&_td]:px-3'>
             <thead className='bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700'>
               <tr>
                 <th className='px-4 py-4 w-12'>
@@ -459,17 +465,15 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
                     </td>
                     <td className='px-6 py-4'>
                       <div className='flex items-center gap-3'>
-                        <img
-                          src={log.avatar}
-                          alt={log.employeeName}
-                          className='w-8 h-8 rounded-full border border-slate-200 dark:border-slate-600'
-                        />
+                        <LogAvatar log={log} />
                         <div>
                           <div className='font-semibold text-slate-800 dark:text-slate-200'>
                             {log.employeeName}
                           </div>
                           <div className='text-xs text-slate-500 dark:text-slate-400'>
-                            {log.employeeId}
+                            {log.employeeName === log.biometricId && log.employeeId === log.biometricId
+                              ? 'Biometric ID'
+                              : log.employeeId}
                             {log.biometricId &&
                             log.biometricId !== log.employeeId
                               ? ` · Biometric ${log.biometricId}`
@@ -491,24 +495,17 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
                       </div>
                     </td>
                     <td className='px-6 py-4'>
-                      <span
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold border uppercase tracking-wide
-                        ${
-                          log.type === 'CHECK_IN'
-                            ? 'bg-teal-50 dark:bg-teal-900/30 text-teal-700 dark:text-teal-400 border-teal-200 dark:border-teal-800'
-                            : 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-400 border-indigo-200 dark:border-indigo-800'
-                        }`}
-                      >
-                        {log.type === 'CHECK_IN' ? (
-                          <LogIn size={12} />
-                        ) : (
-                          <LogOut size={12} />
-                        )}
-                        {log.type === 'CHECK_IN' ? 'CHECK IN' : 'CHECK OUT'}
-                      </span>
+                      <PunchBadge log={log} />
                     </td>
                     <td className='px-6 py-4 text-right'>
-                      {log.syncStatus === 1 ? (
+                      {log.syncStatus === null ? (
+                        <span
+                          className='inline-flex whitespace-nowrap items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-700 px-2.5 py-1 rounded-md'
+                          title='No IN/OUT direction. This punch stays on this computer.'
+                        >
+                          Local only
+                        </span>
+                      ) : log.syncStatus === 1 ? (
                         <span className='inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/30 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800'>
                           <CheckCircle2 size={14} />
                           Synced
@@ -616,7 +613,14 @@ export const AccessLogList: React.FC<AccessLogListProps> = ({
         <ImportLogsModal
           isOpen={isImportModalOpen}
           onClose={() => setIsImportModalOpen(false)}
-          onImport={onImportWithDateRange}
+          onImport={async (params) => {
+            await onImportWithDateRange(params)
+            setPage(0)
+            setSearchQuery('')
+            setStartDate(params.startDate)
+            setEndDate(params.endDate)
+            setSelectedLogIds(new Set())
+          }}
           devices={devices}
         />
       )}
