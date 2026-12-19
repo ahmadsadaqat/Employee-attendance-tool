@@ -152,7 +152,7 @@ module.exports.decodeRecordData40 = (recordData)=>{
         .split('\0')
         .shift(),
         recordTime: parseTimeToDate(recordData.readUInt32LE(27)),
-        inOutStatus:  recordData[31] === 0 ? 'IN' : 'OUT'
+        inOutStatus: recordData[31] === 255 ? 255 : recordData[31] === 0 ? 'IN' : 'OUT'
       }
       return record
 }

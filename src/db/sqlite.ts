@@ -16,6 +16,8 @@ export type Device = {
   id?: number
   name: string
   ip: string
+  wifi_ip?: string | null // Local connection override. ERPNext identifies devices by ip:port.
+  serial_number?: string | null
   port: number
   location?: string | null // Human-readable location (e.g., "Building A, Floor 1")
   comm_key?: string | null
@@ -41,6 +43,8 @@ export class Database {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
         ip TEXT NOT NULL,
+        wifi_ip TEXT,
+        serial_number TEXT,
         port INTEGER NOT NULL DEFAULT 4370,
         comm_key TEXT,
         use_udp INTEGER NOT NULL DEFAULT 0,
@@ -109,6 +113,12 @@ export class Database {
         .all() as any[]
       const names = cols.map((c) => c.name)
 
+      if (!names.includes('wifi_ip')) {
+        this.db.exec('ALTER TABLE devices ADD COLUMN wifi_ip TEXT')
+      }
+      if (!names.includes('serial_number')) {
+        this.db.exec('ALTER TABLE devices ADD COLUMN serial_number TEXT')
+      }
       if (!names.includes('comm_key')) {
         this.db.exec('ALTER TABLE devices ADD COLUMN comm_key TEXT')
       }
@@ -157,7 +167,7 @@ export class Database {
 
   static insertDevice(device: Device) {
     const stmt = this.db.prepare(
-      'INSERT INTO devices (id, name, ip, port, location, comm_key, use_udp, instance_url, latitude, longitude) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO devices (id, name, ip, port, location, comm_key, use_udp, instance_url, latitude, longitude, wifi_ip, serial_number) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
     )
     const info = stmt.run(
       device.id ?? null,
@@ -170,6 +180,8 @@ export class Database {
       device.instance_url ?? null,
       device.latitude ?? null,
       device.longitude ?? null,
+      device.wifi_ip ?? null,
+      device.serial_number ?? null,
     )
     return info.lastInsertRowid as number
   }
@@ -610,13 +622,21 @@ export class Database {
 
   static updateDevice(
     id: number,
-    fields: Partial<Pick<Device, 'name' | 'location' | 'comm_key' | 'use_udp' | 'latitude' | 'longitude'>>,
+    fields: Partial<Omit<Device, 'id' | 'ip' | 'port' | 'instance_url'>>,
   ) {
     const sets: string[] = []
     const values: any[] = []
     if (fields.name !== undefined) {
       sets.push('name=?')
       values.push(fields.name)
+    }
+    if (fields.wifi_ip !== undefined) {
+      sets.push('wifi_ip=?')
+      values.push(fields.wifi_ip)
+    }
+    if (fields.serial_number !== undefined) {
+      sets.push('serial_number=?')
+      values.push(fields.serial_number)
     }
     if (fields.location !== undefined) {
       sets.push('location=?')

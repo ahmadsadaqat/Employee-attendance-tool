@@ -57,6 +57,8 @@ export interface Device {
   lastPing: string
   type: 'BIOMETRIC' | 'RFID' | 'GATE'
   ipAddress: string
+  wifiIp?: string
+  serialNumber?: string
   port: string
   commKey?: string
   useUdp?: number

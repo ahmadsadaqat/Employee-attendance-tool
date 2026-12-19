@@ -1,4 +1,5 @@
-import net from 'node:net'
+import { isWithinLocalDateRange } from '../renderer/utils/date'
+import { readVerifiedDevice } from './zk-reader'
 
 export function normalizeCommKey(value?: string | number | null): number {
   const normalized = String(value ?? '').trim()
@@ -27,190 +28,113 @@ function isAuthenticationError(message: string): boolean {
   return /auth|unauth|autentic|comm(?:unication)?[ _-]?key/i.test(message)
 }
 
-export class ZKClient {
-  static async testConnection(ip: string, port = 4370, timeoutMs = 3000) {
-    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-      const socket = new net.Socket()
-      const onError = (err?: Error) => {
-        try {
-          socket.destroy()
-        } catch {}
-        resolve({ ok: false, error: err?.message || 'connection failed' })
-      }
-      socket.once('error', onError)
-      socket.setTimeout(timeoutMs, () => onError(new Error('timeout')))
-      socket.connect(port, ip, () => {
-        socket.end()
-        resolve({ ok: true })
-      })
+// Newer readers authenticate the exact key text, including leading zeroes.
+export function commKeyText(value?: string | number | null) {
+  normalizeCommKey(value)
+  return String(value ?? '').trim() || '0'
+}
+
+type Connection = {
+  ip: string
+  port?: number
+  commKey?: string
+  useUdp?: boolean
+  serial?: string
+}
+
+type Punch = {
+  deviceUserId: string
+  recordTime: string | Date
+  inOutStatus?: string | number
+}
+
+export function selectPunches(records: Punch[], startDate?: string, endDate?: string) {
+  const logs: { employee_id: string; timestamp: string; status: 'IN' | 'OUT' }[] = []
+  let skipped = 0
+  for (const record of records) {
+    const timestamp = new Date(record.recordTime).toISOString()
+    if (!isWithinLocalDateRange(timestamp, startDate, endDate)) continue
+    const direction = record.inOutStatus
+    // A 255 on SenseFace has no usable IN/OUT direction. Never guess one.
+    if (typeof direction === 'number' && direction !== 0 && direction !== 1) {
+      skipped++
+      continue
+    }
+    logs.push({
+      employee_id: String(record.deviceUserId),
+      timestamp,
+      status: direction === 1 || direction === 'OUT' ? 'OUT' : 'IN',
     })
   }
+  return { logs, fetched: records.length, skipped }
+}
 
-  // Fetch logs using zklib/node-zklib (tested with many ZKTeco models including K-series)
-  static async fetchLogs(opts: {
-    ip: string
-    port?: number
-    commKey?: string
-    useUdp?: boolean
-    startDate?: string // ISO date string (e.g., "2026-01-01")
-    endDate?: string // ISO date string (e.g., "2026-01-31")
-  }) {
-    const { ip, port = 4370, commKey, useUdp, startDate, endDate } = opts
-    const commCode = normalizeCommKey(commKey)
-    // Lazy require to avoid ESM/CJS interop issues at compile time
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const ZKLib = require('node-zklib')
-
-    // Constructor: (ip, port, timeout, UDP inport, communication key)
-    const zk = new ZKLib(ip, port, 15000, 5000, commCode)
+export class ZKClient {
+  static async testConnection(opts: Connection) {
     try {
-      let logs: any[] = []
-      let success = false
-      let tcpError = ''
+      await this.read(opts, false)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: getDeviceErrorMessage(error) }
+    }
+  }
 
-      // ATTEMPT 1: TCP
-      if (!useUdp && zk.zklibTcp) {
-        try {
-          console.log('ZKClient: Attempting TCP Fetch...')
+  static async fetchLogs(opts: Connection & { startDate?: string; endDate?: string }) {
+    const records = await this.read(opts, true)
+    return selectPunches(records, opts.startDate, opts.endDate)
+  }
 
-          // 1a. Connect TCP
-          await zk.zklibTcp.createSocket(
-            (err: any) => console.error('ZK TCP Error:', err),
-            () => {}, // silence close warning during attempt
-          )
-          await zk.zklibTcp.connect()
-          zk.zklibTcp.is_connect = true
-          zk.connectionType = 'tcp'
-          console.log('ZKClient: TCP Connected, fetching logs...')
+  private static async read(opts: Connection, download: boolean): Promise<Punch[]> {
+    const { ip, port = 4370, commKey, useUdp, serial } = opts
+    if (serial) {
+      const rows = await readVerifiedDevice(ip, port, serial, commKeyText(commKey), download)
+      return rows.map((row) => ({
+        deviceUserId: row.user_id,
+        recordTime: row.timestamp,
+        inOutStatus: row.punch,
+      }))
+    }
 
-          // 1b. Fetch
-          const raw = await zk.getAttendances(() => {})
-          logs = Array.isArray(raw) ? raw : raw?.data
-          success = true
-          console.log(
-            `ZKClient: TCP Fetch Success. Got ${logs?.length} records.`,
+    const ZKLib = require('node-zklib')
+    const zk = new ZKLib(ip, port, 15000, 5000, normalizeCommKey(commKey))
+    const failures: string[] = []
+    for (const protocol of useUdp ? ['udp'] : ['tcp', 'udp']) {
+      const transport = protocol === 'tcp' ? zk.zklibTcp : zk.zklibUdp
+      let connected = false
+      try {
+        await transport.createSocket()
+        await transport.connect()
+        connected = true
+        transport.is_connect = true
+        zk.connectionType = protocol
+        if (!download) return []
+        const raw = await zk.getAttendances(() => {})
+        if (raw?.err) throw raw.err
+        const records = Array.isArray(raw) ? raw : raw?.data
+        if (!Array.isArray(records)) throw new Error('Missing attendance data')
+        return records
+      } catch (error: any) {
+        if (error?.code === 'ZK_6001') {
+          throw new Error(
+            `ZKTeco ${ip}:${port} returned 6001. Enter the terminal serial number and exact Communication Key in Device Settings to use the encrypted reader.`,
           )
-        } catch (e) {
-          tcpError = getDeviceErrorMessage(e)
-          console.warn(
-            `ZKClient: TCP attempt failed (${tcpError}), switching to UDP...`,
-          )
+        }
+        const message = getDeviceErrorMessage(error)
+        if (isAuthenticationError(message)) {
+          throw new Error('Device authentication failed. Check the Communication Key in Device Settings.')
+        }
+        failures.push(`${protocol.toUpperCase()}: ${message}`)
+      } finally {
+        if (transport.socket) {
           try {
-            if (zk.zklibTcp.disconnect) await zk.zklibTcp.disconnect()
+            if (connected) await transport.disconnect()
+            else await transport.closeSocket()
           } catch {}
         }
       }
-
-      // ATTEMPT 2: UDP (Fallback or if useUdp=true)
-      if (!success) {
-        console.log('ZKClient: Attempting UDP Fetch...')
-        try {
-          // Cleanup if needed
-          if (zk.zklibTcp?.socket)
-            try {
-              await zk.zklibTcp.disconnect()
-            } catch {}
-
-          zk.connectionType = 'udp'
-          if (zk.zklibUdp) {
-            await zk.zklibUdp.createSocket(
-              (err: any) => console.error('ZK UDP Error:', err),
-              () => console.warn('ZK UDP Closed'),
-            )
-            await zk.zklibUdp.connect()
-          } else {
-            await zk.createSocket() // standard fallback
-          }
-
-          console.log('ZKClient: UDP Connected, fetching logs...')
-          const raw = await zk.getAttendances(() => {})
-          logs = Array.isArray(raw) ? raw : raw?.data
-          success = true
-          console.log(
-            `ZKClient: UDP Fetch Success. Got ${logs?.length} records.`,
-          )
-        } catch (e: any) {
-          const udpError = getDeviceErrorMessage(e)
-          const failureDetails = [
-            tcpError ? `TCP: ${tcpError}` : '',
-            `UDP: ${udpError}`,
-          ]
-            .filter(Boolean)
-            .join('; ')
-
-          if (
-            isAuthenticationError(tcpError) ||
-            isAuthenticationError(udpError)
-          ) {
-            throw new Error(
-              `Device authentication failed. Check that the Communication Key in Device Settings matches the biometric device. ${failureDetails}`,
-            )
-          }
-
-          throw new Error(
-            `The device was reached at ${ip}:${port}, but did not complete the ZKTeco protocol handshake. Check the Communication Key and close any other attendance software connected to this device. ${failureDetails}`,
-          )
-        }
-      }
-
-      const list = logs
-      if (!list) return []
-
-      // Map to our schema
-      const mapped = list.map((r: any, idx: number) => {
-        const deviceUserId = String(
-          r?.deviceUserId ?? r?.uid ?? r?.userId ?? r?.user?.id ?? '',
-        )
-        const ts = r?.recordTime || r?.timestamp || r?.time || Date.now()
-
-        // node-zklib PR #60 decodes inOutStatus as a string ('IN' or 'OUT') internally
-        let inOutStatus = r?.inOutStatus
-        
-        // Ensure backwards compatibility just in case we get a numeric value from an older logic
-        if (inOutStatus === 0) inOutStatus = 'IN';
-        if (inOutStatus === 1) inOutStatus = 'OUT';
-        
-        const status: 'IN' | 'OUT' = inOutStatus === 'OUT' ? 'OUT' : 'IN'
-
-        // Always log raw record data for debugging
-        console.log(
-          `ZKClient: Record[${idx}] deviceUserId=${deviceUserId} ` +
-          `inOutStatus=${inOutStatus} -> ${status} ` +
-          `keys=[${Object.keys(r).join(',')}]`,
-        )
-
-        return {
-          employee_id: deviceUserId,
-          timestamp: new Date(ts).toISOString(),
-          status,
-        }
-      })
-
-      // Filter by date range if specified
-      // Compare using local date strings (YYYY-MM-DD) to handle timezone properly
-      if (startDate || endDate) {
-        const filtered = mapped.filter((log) => {
-          // Convert log timestamp to local date string (YYYY-MM-DD)
-          const logDate = new Date(log.timestamp)
-          const logDateStr = `${logDate.getFullYear()}-${String(logDate.getMonth() + 1).padStart(2, '0')}-${String(logDate.getDate()).padStart(2, '0')}`
-
-          // Compare date strings
-          if (startDate && logDateStr < startDate) return false
-          if (endDate && logDateStr > endDate) return false
-          return true
-        })
-
-        console.log(
-          `ZKClient: Filtered logs from ${mapped.length} to ${filtered.length} (date range: ${startDate || 'any'} to ${endDate || 'any'})`,
-        )
-        return filtered
-      }
-
-      return mapped
-    } finally {
-      try {
-        await zk.disconnect()
-      } catch {}
     }
+    throw new Error(
+      `Could not communicate with ${ip}:${port}. Check the active Ethernet or Wi-Fi IP and port. ${failures.join('; ')}`,
+    )
   }
 }

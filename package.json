@@ -1,6 +1,6 @@
 {
   "name": "nexo-employees",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "private": true,
   "description": "Electron app to sync ZKTeco attendance with ERPNext (offline-first)",
   "main": "dist-electron/main.cjs",
@@ -87,11 +87,8 @@
     ],
     "extraResources": [
       {
-        "from": "data/",
-        "to": "data/",
-        "filter": [
-          "**/*"
-        ]
+        "from": "scripts/zk-read.py",
+        "to": "zk-read.py"
       }
     ],
     "win": {

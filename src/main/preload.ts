@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('api', {
     opts?: {
       location?: string
       commKey?: string
+      serialNumber?: string
       useUdp?: boolean
       latitude?: number
       longitude?: number
@@ -24,6 +25,8 @@ contextBridge.exposeInMainWorld('api', {
     longitude: number,
     commKey?: string,
     useUdp?: boolean,
+    wifiIp?: string,
+    serialNumber?: string,
   ) =>
     ipcRenderer.invoke('device:update-location', {
       id,
@@ -32,6 +35,8 @@ contextBridge.exposeInMainWorld('api', {
       longitude,
       commKey,
       useUdp,
+      wifiIp,
+      serialNumber,
     }),
   removeDevice: (id: number) => ipcRenderer.invoke('device:remove', id),
   fetchLogs: (

@@ -26,6 +26,7 @@ import {
   mapFrappeToLocal,
 } from './frappe-device'
 import { validateDeviceCoordinates } from './device-location'
+import { deviceConnection, localDeviceSettings } from './zk-reader'
 
 // -------------------- GLOBAL SAFETY & CONFIG --------------------
 
@@ -233,7 +234,7 @@ app.whenReady().then(async () => {
 
   // Import native modules ONLY after app is ready to verify they don't break the build/start
   const { Database } = await import('../db/sqlite')
-  const { ZKClient, normalizeCommKey } = await import('./zkclient')
+  const { ZKClient, commKeyText } = await import('./zkclient')
 
   // Determine DB Path
   let dataPath = ''
@@ -432,7 +433,10 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'device:test',
     async (_e, { ip, port }: { ip: string; port: number }) => {
-      return ZKClient.testConnection(ip, port)
+      const creds = await getCredentials()
+      const device = Database.getDeviceByIpPort(ip, port, creds?.baseUrl)
+      if (!device) return { ok: false, error: 'Device not found. Refresh the device list.' }
+      return ZKClient.testConnection(deviceConnection(device))
     },
   )
 
@@ -460,6 +464,7 @@ app.whenReady().then(async () => {
         port: number
         location?: string // Human-readable location for Frappe
         commKey?: string
+        serialNumber?: string
         useUdp?: boolean
         latitude?: number
         longitude?: number
@@ -468,7 +473,8 @@ app.whenReady().then(async () => {
       const creds = await getCredentials()
       const coordinates = validateDeviceCoordinates(d.latitude, d.longitude)
       if (!coordinates.ok) throw new Error(coordinates.message)
-      const commKey = String(normalizeCommKey(d.commKey))
+      const commKey = commKeyText(d.commKey)
+      const { serial_number } = localDeviceSettings(undefined, d.serialNumber)
 
       // Try to register with Frappe first (source of truth)
       if (creds?.baseUrl && creds?.auth) {
@@ -507,6 +513,7 @@ app.whenReady().then(async () => {
         coordinates.latitude,
         coordinates.longitude,
       )
+      if (serial_number) Database.updateDevice(id, { serial_number })
       return { id }
     },
   )
@@ -522,6 +529,8 @@ app.whenReady().then(async () => {
         longitude,
         commKey,
         useUdp,
+        wifiIp,
+        serialNumber,
       }: {
         id: number
         location: string
@@ -529,6 +538,8 @@ app.whenReady().then(async () => {
         longitude: number
         commKey?: string
         useUdp?: boolean
+        wifiIp?: string
+        serialNumber?: string
       },
     ) => {
       if (!Number.isInteger(id) || id <= 0 || !Database.getDeviceById(id)) {
@@ -540,9 +551,10 @@ app.whenReady().then(async () => {
 
       const coordinates = validateDeviceCoordinates(latitude, longitude)
       if (!coordinates.ok) throw new Error(coordinates.message)
-      const normalizedCommKey = String(normalizeCommKey(commKey))
+      const normalizedCommKey = commKeyText(commKey)
 
       Database.updateDevice(id, {
+        ...localDeviceSettings(wifiIp, serialNumber),
         location: normalizedLocation,
         comm_key: normalizedCommKey,
         use_udp: useUdp ? 1 : 0,
@@ -571,7 +583,7 @@ app.whenReady().then(async () => {
                 frappeDevice.port,
                 frappeDevice.location ?? null,
                 null,
-                0,
+                undefined,
                 creds.baseUrl,
                 undefined,
                 frappeDevice.latitude,
@@ -622,9 +634,6 @@ app.whenReady().then(async () => {
       {
         ip,
         port = 4370,
-        name,
-        commKey,
-        useUdp,
         doublePunchThreshold,
         startDate,
         endDate,
@@ -632,26 +641,15 @@ app.whenReady().then(async () => {
     ) => {
       try {
         const creds = await getCredentials()
-        const deviceName = name || `Device ${ip}`
-        const deviceId = Database.ensureDevice(
-          deviceName,
-          ip,
-          port ?? 4370,
-          null, // location not available during log fetch
-          commKey ?? null,
-          useUdp ? 1 : 0,
-          creds?.baseUrl,
-        )
-
-        const logs = await ZKClient.fetchLogs({
-          ip,
-          port,
-          commKey,
-          useUdp,
+        const device = Database.getDeviceByIpPort(ip, port, creds?.baseUrl)
+        if (!device?.id) throw new Error('Device not found. Refresh the device list.')
+        const deviceId = device.id
+        const { logs, fetched, skipped } = await ZKClient.fetchLogs({
+          ...deviceConnection(device),
           startDate,
           endDate,
         })
-        console.log(`Main: Fetched ${logs.length} logs from ZKClient`)
+        console.log(`Main: Fetched ${fetched} logs, skipped ${skipped} without IN/OUT, processing ${logs.length} in range`)
 
         // Sort logs by timestamp ascending to ensure we process them in order
         logs.sort(
@@ -732,7 +730,7 @@ app.whenReady().then(async () => {
           `Main: Imported ${imported} new logs into DB (${ignored} double punches ignored)`,
         )
 
-        return { imported, ignored }
+        return { imported, ignored, fetched, skipped }
       } catch (e: any) {
         const errObj = e?.err || e
         const msg =

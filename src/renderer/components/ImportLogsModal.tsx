@@ -6,6 +6,7 @@ interface Device {
   id: string
   name: string
   ip: string
+  wifiIp?: string
   port: number
   commKey?: string | null
   useUdp?: number
@@ -155,7 +156,7 @@ export const ImportLogsModal: React.FC<ImportLogsModalProps> = ({
               <option value=''>-- Select a device --</option>
               {devices.map((device) => (
                 <option key={device.id} value={device.id}>
-                  {device.name} ({device.ip}:{device.port})
+                  {device.name} ({device.wifiIp || device.ip}:{device.port})
                 </option>
               ))}
             </select>

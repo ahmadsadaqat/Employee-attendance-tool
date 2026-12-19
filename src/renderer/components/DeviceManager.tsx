@@ -37,7 +37,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
     name: '',
     location: '',
     type: 'BIOMETRIC',
-    ipAddress: '192.168.1.X',
+    ipAddress: '',
     port: '4370',
     commKey: '0',
     latitude: '',
@@ -58,7 +58,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
       name: '',
       location: '',
       type: 'BIOMETRIC',
-      ipAddress: '192.168.1.X',
+      ipAddress: '',
       port: '4370',
       commKey: '0',
       latitude: '',
@@ -101,7 +101,9 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
         type: newDevice.type as any,
         status: 'ONLINE',
         lastPing: 'Just now',
-        ipAddress: newDevice.ipAddress || '192.168.1.100',
+        ipAddress: newDevice.ipAddress?.trim() || '',
+        wifiIp: newDevice.wifiIp?.trim(),
+        serialNumber: newDevice.serialNumber?.trim(),
         port: newDevice.port || '4370',
         commKey: String(newDevice.commKey ?? '0').trim() || '0',
         useUdp: newDevice.useUdp ?? 0,
@@ -276,7 +278,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
                 ID: {device.id.slice(0, 8)}
               </span>
               <span className='text-xs font-semibold text-slate-600 dark:text-slate-300 font-mono'>
-                {device.ipAddress}:{device.port}
+                {device.wifiIp ? 'Wi-Fi ' : ''}{device.wifiIp || device.ipAddress}:{device.port}
               </span>
             </div>
           </div>
@@ -286,16 +288,10 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
       {/* Add/Edit Location Modal */}
       {isModalOpen && (
         <div className='fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4'>
-          <div className='bg-white dark:bg-slate-800 rounded-xl shadow-xl max-w-md w-full p-6 border dark:border-slate-700'>
+          <div className='bg-white dark:bg-slate-800 rounded-xl shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 border dark:border-slate-700'>
             <h3 className='text-lg font-bold text-slate-800 dark:text-slate-100 mb-4'>
               {editingDeviceId ? 'Edit Device Settings' : 'Add New Device'}
             </h3>
-            {editingDeviceId && (
-              <p className='mb-4 text-sm text-slate-500 dark:text-slate-400'>
-                Keep the Communication Key identical to the value under PC
-                Connection on the biometric device.
-              </p>
-            )}
             <form onSubmit={handleSubmit} className='space-y-4'>
               <div>
                 <label className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
@@ -367,17 +363,49 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
               </div>
               <div>
                 <label className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
-                  IP Address
+                  {editingDeviceId ? 'Registered IP Address' : 'IP Address (Wi-Fi or Ethernet)'}
                 </label>
                 <input
                   disabled={Boolean(editingDeviceId)}
                   type='text'
+                  required
+                  placeholder='Enter the terminal’s current IP address'
                   value={newDevice.ipAddress}
                   onChange={(e) =>
                     setNewDevice({ ...newDevice, ipAddress: e.target.value })
                   }
                   className='w-full px-3 py-2 border border-slate-300 dark:border-slate-600 dark:bg-slate-700 dark:text-white rounded-lg focus:ring-2 focus:ring-teal-500 outline-none disabled:opacity-60 disabled:cursor-not-allowed'
                 />
+              </div>
+              {editingDeviceId && (
+                <div>
+                  <label htmlFor='wifi-ip' className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
+                    Wi-Fi IP on this computer (optional)
+                  </label>
+                  <input
+                    id='wifi-ip'
+                    value={newDevice.wifiIp ?? ''}
+                    placeholder='Leave blank to use the registered IP'
+                    onChange={(e) => setNewDevice({ ...newDevice, wifiIp: e.target.value })}
+                    className='w-full px-3 py-2 border rounded-lg dark:border-slate-600 dark:bg-slate-700 dark:text-white'
+                  />
+                </div>
+              )}
+              <div>
+                <label htmlFor='device-serial' className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
+                  Serial Number (encrypted reader)
+                </label>
+                <input
+                  id='device-serial'
+                  value={newDevice.serialNumber ?? ''}
+                  placeholder='Optional for older terminals'
+                  maxLength={64}
+                  onChange={(e) => setNewDevice({ ...newDevice, serialNumber: e.target.value })}
+                  className='w-full px-3 py-2 border rounded-lg dark:border-slate-600 dark:bg-slate-700 dark:text-white'
+                />
+                <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>
+                  For response 6001, enter the serial on the terminal label. The reader verifies it before downloading logs.
+                </p>
               </div>
               <div>
                 <label className='block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1'>
@@ -398,8 +426,7 @@ export const DeviceManager: React.FC<DeviceManagerProps> = ({
                   placeholder='0'
                 />
                 <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>
-                  Enter the same numeric Comm Key configured under PC
-                  Connection on the biometric device. Use 0 when disabled.
+                  Match PC Connection on the terminal, including leading zeroes.
                 </p>
               </div>
               <div className='grid grid-cols-2 gap-4 mt-4'>

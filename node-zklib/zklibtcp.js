@@ -39,7 +39,9 @@ class ZKLibTCP {
         cbError && cbError(err)
       })
 
+      const onTimeout = () => this.socket?.destroy(new Error('TCP connection timed out'))
       this.socket.once('connect', () => {
+        this.socket.removeListener('timeout', onTimeout)
         resolve(this.socket)
       })
 
@@ -50,7 +52,7 @@ class ZKLibTCP {
 
 
       if (this.timeout) {
-        this.socket.setTimeout(this.timeout)
+        this.socket.setTimeout(this.timeout, onTimeout)
       }
 
       this.socket.connect(this.port, this.ip)
@@ -58,31 +60,22 @@ class ZKLibTCP {
   }
 
 
-  connect() {
-    return new Promise(async (resolve, reject) => {
-      try {
-        let reply = await this.executeCmd(COMMANDS.CMD_CONNECT, '')
-
-        if (reply.readUInt16LE(0) === COMMANDS.CMD_ACK_OK) {
-          resolve(true)
-        }
-        if (reply.readUInt16LE(0) === COMMANDS.CMD_ACK_UNAUTH) {
-          const hashedCommkey = makeCommKey(this.comm_code, this.sessionId)
-          reply = await this.executeCmd(COMMANDS.CMD_AUTH, hashedCommkey)
-          
-          if (reply.readUInt16LE(0) === COMMANDS.CMD_ACK_OK) {
-            resolve(true)
-          } else {
-            reject(new Error("error de authenticacion", responseCMD))
-          }
-        } else {
-
-          reject(new Error('NO_REPLY_ON_CMD_CONNECT'))
-        }
-      } catch (err) {
-        reject(err)
-      }
-    })
+  async connect() {
+    const reply = await this.executeCmd(COMMANDS.CMD_CONNECT, '')
+    const code = reply.readUInt16LE(0)
+    if (code === COMMANDS.CMD_ACK_OK) return true
+    if (code === 6001) {
+      const error = new Error('The terminal requested a newer ZKTeco connection (6001).')
+      error.code = 'ZK_6001'
+      throw error
+    }
+    if (code === COMMANDS.CMD_ACK_UNAUTH) {
+      const key = makeCommKey(this.comm_code, this.sessionId)
+      const auth = await this.executeCmd(COMMANDS.CMD_AUTH, key)
+      if (auth.readUInt16LE(0) === COMMANDS.CMD_ACK_OK) return true
+      throw new Error('ZKTeco authentication failed. Check the Communication Key.')
+    }
+    throw new Error(`Unexpected ZKTeco connection response (${code}).`)
   }
 
 

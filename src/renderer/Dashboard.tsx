@@ -146,6 +146,8 @@ export default function Dashboard({
           lastPing: '-',
           type: 'BIOMETRIC', // Default type
           ipAddress: d.ip,
+          wifiIp: d.wifi_ip ?? '',
+          serialNumber: d.serial_number ?? '',
           port: String(d.port),
           commKey: String(d.comm_key ?? 0),
           useUdp: d.use_udp ?? 0,
@@ -427,7 +429,8 @@ export default function Dashboard({
       }
 
       if (!options?.silent) {
-        let message = `Synced ${imported} logs from devices`
+        let message = `Fetched ${result.fetched} logs from devices. Imported ${imported}.`
+        if (result.skipped) message += ` Skipped ${result.skipped} without IN/OUT.`
         if (ignored > 0) {
           message += ` (${ignored} double punches ignored)`
         }
@@ -483,6 +486,7 @@ export default function Dashboard({
         {
           location: device.location,
           commKey: device.commKey,
+          serialNumber: device.serialNumber,
           useUdp: device.useUdp === 1,
           latitude: device.latitude ? Number(device.latitude) : undefined,
           longitude: device.longitude ? Number(device.longitude) : undefined,
@@ -515,6 +519,8 @@ export default function Dashboard({
         longitude,
         device.commKey,
         device.useUdp === 1,
+        device.wifiIp,
+        device.serialNumber,
       )
       if (!result?.ok) throw new Error('The device location was not saved')
 
@@ -526,7 +532,7 @@ export default function Dashboard({
       )
     } catch (e: any) {
       addNotification(
-        `Location update failed: ${e.message}`,
+        `Device update failed: ${e.message}`,
         'CRITICAL',
         'Device Manager',
       )
@@ -651,7 +657,8 @@ export default function Dashboard({
         throw new Error(result.error)
       }
 
-      let message = `Imported ${imported} logs from ${params.deviceName}`
+      let message = `Fetched ${result.fetched} logs from ${params.deviceName}. Imported ${imported}.`
+      if (result.skipped) message += ` Skipped ${result.skipped} without IN/OUT.`
       if (ignored > 0) {
         message += ` (${ignored} double punches ignored)`
       }
@@ -787,6 +794,7 @@ export default function Dashboard({
               id: d.id,
               name: d.name,
               ip: d.ipAddress,
+              wifiIp: d.wifiIp,
               port: Number(d.port),
               commKey: d.commKey,
               useUdp: d.useUdp,
@@ -936,7 +944,7 @@ export default function Dashboard({
                     </div>
                     <div className='pt-3 border-t border-slate-50 dark:border-slate-700 flex items-center justify-between text-xs text-slate-400 dark:text-slate-500 font-mono'>
                       <span className='flex items-center gap-1'>
-                        <Wifi size={10} /> {device.ipAddress}:{device.port}
+                        <Wifi size={10} /> {device.wifiIp || device.ipAddress}:{device.port}
                       </span>
                       <span>{device.lastPing}</span>
                     </div>

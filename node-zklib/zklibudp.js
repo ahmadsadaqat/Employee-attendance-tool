@@ -52,19 +52,12 @@ class ZKLibUDP {
     })
   }
 
-  connect() {
-    return new Promise(async (resolve, reject) => {
-      try {
-        const reply = await this.executeCmd(COMMANDS.CMD_CONNECT, '')
-        if (reply) {
-          resolve(true)
-        } else {
-          reject(new Error('NO_REPLY_ON_CMD_CONNECT'))
-        }
-      } catch (err) {
-        reject(err)
-      }
-    })
+  async connect() {
+    const reply = await this.executeCmd(COMMANDS.CMD_CONNECT, '')
+    const code = reply.readUInt16LE(0)
+    if (code === COMMANDS.CMD_ACK_OK) return true
+    if (code === COMMANDS.CMD_ACK_UNAUTH) throw new Error('ZKTeco authentication required.')
+    throw new Error(`Unexpected UDP connection response (${code}).`)
   }
 
 

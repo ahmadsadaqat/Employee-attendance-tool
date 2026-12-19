@@ -25,6 +25,58 @@ A robust, offline-first Electron and React desktop application designed to bridg
 3.  Add your ZKTeco device endpoints to the manager (`IP:Port`).
 4.  Optionally enable "Auto Sync" in the settings, or simply wait for the automatic polling intervals to capture and relay recent punches.
 
+### Wi-Fi and terminals returning 6001
+
+Use **Devices → Add Device** and enter the current IP shown on the terminal,
+its port (usually `4370`), and its PC Connection Comm Key with all leading
+zeroes. For an existing registration, use **Edit Device Settings → Wi-Fi IP**
+to change the local connection without changing the ERP device ID. Clear the
+field to use the registered address again.
+
+Leave **Serial Number** blank for the built-in reader. For a terminal returning
+`6001`, install the optional [read-only Python reader](https://github.com/mohnori/zkteco-native-reader)
+separately on the computer running Electron and enter the exact terminal serial.
+**Connect** authenticates and verifies the serial. **Access Logs → Import Logs**
+downloads the records and applies the selected date range. Punches without an
+IN/OUT direction (including code `255`) are counted as skipped. They never enter
+the ERP queue. Imported IN/OUT records follow the app's existing sync workflow.
+
+#### Windows setup for the encrypted reader
+
+The installer includes the adapter. Install the external reader separately
+on each Windows PC that needs it. With Python 3 and Git on PATH, run these
+commands once in PowerShell using the same account that runs Nexo Employees.
+
+```powershell
+$reader = Join-Path $env:APPDATA 'nexo-employees\zkteco-native-reader'
+git clone https://github.com/mohnori/zkteco-native-reader.git "$reader"
+git -C "$reader" checkout --detach 700d6d383cacbe71c11280e5d0d46dcb6bb58cf7
+python -m pip install cryptography
+python -I -c "import cryptography"
+```
+
+The last command checks that the Python installation can load the dependency
+in isolated mode. Restart the app after changing PATH. The built-in reader
+works without Python or Git.
+
+#### Development setup
+
+Use Python 3 with the `cryptography` package available to `python3 -I`
+(`python -I` on Windows).
+Run the following from the project directory to install the tested revision.
+
+```sh
+git clone https://github.com/mohnori/zkteco-native-reader.git .cache/zkteco-native-reader
+git -C .cache/zkteco-native-reader checkout --detach 700d6d383cacbe71c11280e5d0d46dcb6bb58cf7
+python3 -I -c "import cryptography"
+```
+
+For a packaged app, place that checkout in `zkteco-native-reader` inside
+Electron's user data directory (on Linux, `~/.config/nexo-employees/`).
+The adapter checks both Python source files against the pinned revision.
+The reader supports 40-byte records and a maximum transfer of 2,000,000 bytes.
+The terminal sends the full log before the app applies a date range.
+
 ---
 
 ## 2. Prerequisites
@@ -83,8 +135,9 @@ To publish a production update:
 3. Tag that commit with the same version and push the tag:
 
 ```sh
-git tag v0.1.7
-git push origin main v0.1.7
+tag="v$(node -p 'require("./package.json").version')"
+git tag -a "$tag" -m "$tag"
+git push origin main "$tag"
 ```
 
 The tag starts the Windows release workflow. It publishes the installer,

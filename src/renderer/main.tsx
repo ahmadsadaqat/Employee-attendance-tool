@@ -493,7 +493,8 @@ declare global {
         name?: string,
         commKey?: string,
         useUdp?: boolean,
-      ) => Promise<{ imported: number; error?: string }>
+        options?: { startDate?: string; endDate?: string; doublePunchThreshold?: number },
+      ) => Promise<{ imported: number; ignored?: number; skipped?: number; fetched?: number; error?: string }>
       listAttendance: (limit?: number) => Promise<
         {
           id: number
@@ -540,6 +541,8 @@ declare global {
           id: number
           name: string
           ip: string
+          wifi_ip?: string | null
+          serial_number?: string | null
           port: number
           comm_key?: string
           use_udp?: number
@@ -555,6 +558,7 @@ declare global {
         opts?: {
           location?: string
           commKey?: string
+          serialNumber?: string
           useUdp?: boolean
           latitude?: number
           longitude?: number
@@ -565,6 +569,10 @@ declare global {
         location: string,
         latitude: number,
         longitude: number,
+        commKey?: string,
+        useUdp?: boolean,
+        wifiIp?: string,
+        serialNumber?: string,
       ) => Promise<{ ok: true }>
       removeDevice: (id: number) => Promise<void>
       runSync: (ids?: number[]) => Promise<{

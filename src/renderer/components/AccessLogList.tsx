@@ -24,6 +24,7 @@ interface Device {
   id: string
   name: string
   ip: string
+  wifiIp?: string
   port: number
   commKey?: string | null
   useUdp?: number

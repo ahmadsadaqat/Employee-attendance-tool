@@ -200,4 +200,17 @@ describe('Offline SQLite Database Integration', () => {
       attendanceBefore.length,
     )
   })
+
+  it('retains serial and Wi-Fi settings when ERP refreshes the registered device', () => {
+    const site = 'https://wifi.example'
+    const id = Database.ensureDevice('Lobby', '192.0.2.15', 4370, null, '001234', 0, site)
+    Database.updateDevice(id, { wifi_ip: '192.0.2.22', serial_number: 'TEST-01' })
+    const refreshed = Database.ensureDevice('Lobby', '192.0.2.15', 4370, null, null, undefined, site)
+    expect(refreshed).toBe(id)
+    expect(Database.listDevices(site)).toMatchObject([{
+      ip: '192.0.2.15', wifi_ip: '192.0.2.22', serial_number: 'TEST-01', comm_key: '001234',
+    }])
+    Database.updateDevice(id, { wifi_ip: null })
+    expect(Database.getDeviceById(id)?.wifi_ip).toBeNull()
+  })
 })
