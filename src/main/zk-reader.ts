@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { isIPv4 } from 'node:net'
 import path from 'node:path'
 import type { Device } from '../db/sqlite'
@@ -35,7 +36,7 @@ export type ReaderRow = {
   device_uid: number
 }
 
-export function readVerifiedDevice(
+export async function readVerifiedDevice(
   ip: string,
   port: number,
   serial: string,
@@ -54,17 +55,34 @@ export function readVerifiedDevice(
     app?.isPackaged ? app.getPath('userData') : path.join(project, '.cache'),
     'zkteco-native-reader',
   )
-  const python = process.platform === 'win32' ? 'python' : 'python3'
+  const bundled = app?.isPackaged && process.platform === 'win32'
+  const executable = bundled ? path.join(process.resourcesPath, 'zk-read.exe') : process.platform === 'win32' ? 'python' : 'python3'
+  const args = bundled ? [reader] : ['-I', '-B', adapter, reader]
+  let install = false
+  if (bundled && ['reader_client.py', 'reader_crypto.py'].some(name => !existsSync(path.join(reader, name)))) {
+    const { dialog } = require('electron') as typeof import('electron')
+    const choice = await dialog.showMessageBox({
+      type: 'question',
+      message: 'Install the optional ZKTeco reader on this PC?',
+      detail: 'Download two files from mohnori/zkteco-native-reader on GitHub. The app verifies both files before using them. No device credentials or attendance records are sent to GitHub.',
+      buttons: ['Install reader', 'Cancel'],
+      cancelId: 1,
+    })
+    if (choice.response !== 0) throw new Error('Reader setup cancelled. Select Connect to try again.')
+    install = true
+  }
   return new Promise((resolve, reject) => {
     const child = execFile(
-      python,
-      ['-I', '-B', adapter, reader],
-      { timeout: 70000, windowsHide: true, maxBuffer: 12 * 1024 * 1024 },
+      executable,
+      args,
+      { timeout: install ? 110000 : 70000, windowsHide: true, maxBuffer: 12 * 1024 * 1024 },
       (error, stdout) => {
         if (error) {
-          reject(new Error(error.code === 'ENOENT'
-            ? 'Install Python 3 for the ZKTeco serial-verified reader.'
-            : 'The ZKTeco reader stopped or timed out. Check the reader installation and device connection.'))
+          reject(new Error(error.killed
+            ? 'Reader timed out. Check the terminal IP and network from this PC.'
+            : bundled
+              ? `Windows reader failed to start or stopped (code ${error.code}). Check antivirus history and reinstall the latest update.`
+              : `Python reader failed (code ${error.code}). Check Python 3 and the reader installation.`))
           return
         }
         try {
@@ -86,6 +104,6 @@ export function readVerifiedDevice(
     )
     // Keep the Comm Key out of process listings, logs and command history.
     child.stdin?.on('error', reject)
-    child.stdin?.end(JSON.stringify({ ip, port, serial, commKey, download }))
+    child.stdin?.end(JSON.stringify({ ip, port, serial, commKey, download, install }))
   })
 }

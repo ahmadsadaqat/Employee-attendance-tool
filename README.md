@@ -45,21 +45,14 @@ Imported IN/OUT records follow the app's existing sync workflow.
 
 #### Windows setup for the encrypted reader
 
-The installer includes the adapter. Install the external reader separately
-on each Windows PC that needs it. With Python 3 and Git on PATH, run these
-commands once in PowerShell using the same account that runs Nexo Employees.
-
-```powershell
-$reader = Join-Path $env:APPDATA 'nexo-employees\zkteco-native-reader'
-git clone https://github.com/mohnori/zkteco-native-reader.git "$reader"
-git -C "$reader" checkout --detach 700d6d383cacbe71c11280e5d0d46dcb6bb58cf7
-python -m pip install cryptography
-python -I -c "import cryptography"
-```
-
-The last command checks that the Python installation can load the dependency
-in isolated mode. Restart the app after changing PATH. The built-in reader
-works without Python or Git.
+The Windows x64 release includes the Python runtime and its dependencies.
+On each PC, enter the terminal serial number, active IP, port, and exact
+Communication Key. Choose **Connect → Install reader**. This downloads two
+optional reader files from GitHub and checks their SHA-256 hashes before use.
+The reader sources are installed separately under the current user's app data.
+The PC needs access to raw.githubusercontent.com during setup and a network
+route to the terminal for each import. No separate Python or Git installation
+is required on Windows. After connecting, select **Access Logs → Import Logs**.
 
 #### Development setup
 

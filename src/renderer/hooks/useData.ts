@@ -148,6 +148,9 @@ export const useDeviceLogs = (enabled: boolean = false) => {
           if (result.error) {
              throw new Error(result.error)
           }
+          if (!Number.isInteger(result.inRange)) {
+            throw new Error('Fully quit and reopen the app to load the updated importer.')
+          }
 
           if (result.imported) totalImported += result.imported
           if (result.ignored) totalIgnored += result.ignored

@@ -652,6 +652,9 @@ export default function Dashboard({
         throw new Error(result.error)
       }
 
+      if (!Number.isInteger(result?.inRange)) {
+        throw new Error('The app is still running an older importer. Fully quit and reopen the app, then import again.')
+      }
       const message = importSummary(
         `${params.deviceName} (${params.startDate} to ${params.endDate})`, result,
       )

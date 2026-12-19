@@ -1,6 +1,6 @@
 {
   "name": "nexo-employees",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "Electron app to sync ZKTeco attendance with ERPNext (offline-first)",
   "main": "dist-electron/main.cjs",
@@ -14,8 +14,8 @@
   "scripts": {
     "dev": "concurrently -k \"node scripts/build-electron.mjs --watch\" \"vite\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER=true electron .\"",
     "build": "node scripts/build-electron.mjs && vite build && electron-builder --publish never",
-    "build:win": "node scripts/build-electron.mjs && vite build && electron-builder --win --publish never",
-    "release:win": "node scripts/build-electron.mjs && vite build && electron-builder --win --publish always",
+    "build:win": "node scripts/build-windows-reader.cjs && node scripts/build-electron.mjs && vite build && electron-builder --win --publish never",
+    "release:win": "node scripts/build-windows-reader.cjs && node scripts/build-electron.mjs && vite build && electron-builder --win --publish always",
     "build:app": "vite build",
     "lint": "echo 'no linter configured'",
     "test": "vitest run --root .",
@@ -92,6 +92,12 @@
       }
     ],
     "win": {
+      "extraResources": [
+        {
+          "from": "runtime/zk-read.exe",
+          "to": "zk-read.exe"
+        }
+      ],
       "target": [
         {
           "target": "nsis",
